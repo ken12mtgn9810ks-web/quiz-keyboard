@@ -13,6 +13,17 @@ android {
         versionCode 1
         versionName '1.0'
     }
+
+    packaging {
+        resources {
+            merges += [
+                'META-INF/CONTRIBUTORS.md',
+                'META-INF/LICENSE*',
+                'META-INF/NOTICE*',
+                'META-INF/README*'
+            ]
+        }
+    }
 }
 
 dependencies {
