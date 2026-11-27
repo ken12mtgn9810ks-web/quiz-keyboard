@@ -4,11 +4,13 @@ import android.inputmethodservice.InputMethodService;
 import android.view.*;
 import android.view.inputmethod.*;
 import android.widget.*;
-import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Handler;
 import android.os.Looper;
 import android.content.res.Configuration;
+import android.text.SpannableString;
+import android.text.Spanned;
+import android.text.style.ForegroundColorSpan;
 import org.json.*;
 import java.util.*;
 import java.text.Normalizer;
@@ -16,21 +18,20 @@ import com.atilika.kuromoji.ipadic.Tokenizer;
 
 public class QuizIme extends InputMethodService {
 
-    private static final int BG = 0xff252529;
-    private static final int KEY = 0xff56565d;
-    private static final int FUNC = 0xff414147;
-    private static final int PRESS = 0xff80758d;
-    private static final int WHITE = 0xffeeeeee;
+    private static final int BG = 0xffeee6f5;
+    private static final int KEY = 0xffffffff;
+    private static final int FUNC = 0xffdfcfe9;
+    private static final int PRESS = 0xffc9afd9;
+    private static final int INK = 0xff594369;
 
     private String query = "";
+    private int cursor = 0;
     private boolean loading = false;
     private boolean deleting = false;
     private boolean destroyed = false;
 
-    private LinearLayout root;
-    private LinearLayout keys;
-    private TextView search;
-    private TextView status;
+    private LinearLayout root, keys;
+    private TextView search, status;
     private ListView resultList;
 
     private volatile ArrayList<Entry> data;
@@ -43,10 +44,7 @@ public class QuizIme extends InputMethodService {
         new Handler(Looper.getMainLooper());
 
     private static class Entry {
-        String q;
-        String a;
-        String normal;
-        String reading;
+        String q, a, normal, reading;
 
         Entry(String q, String a,
               String normal, String reading) {
@@ -66,15 +64,13 @@ public class QuizIme extends InputMethodService {
             public void run() {
                 if (!deleting) return;
                 deleteOne();
-                handler.postDelayed(this, 55);
+                handler.postDelayed(this, 65);
             }
         };
 
     private int dp(float n) {
-        return Math.round(
-            n * getResources()
-            .getDisplayMetrics().density
-        );
+        return Math.round(n *
+            getResources().getDisplayMetrics().density);
     }
 
     private String norm(String s) {
@@ -89,9 +85,8 @@ public class QuizIme extends InputMethodService {
                 c -= 96;
 
             if (Character.isLetterOrDigit(c)
-                || c == 'ー') {
+                || c == 'ー')
                 b.append(c);
-            }
         }
 
         return b.toString();
@@ -101,6 +96,7 @@ public class QuizIme extends InputMethodService {
         try (
             java.io.InputStream in =
                 getAssets().open("quiz.json");
+
             java.io.ByteArrayOutputStream out =
                 new java.io.ByteArrayOutputStream()
         ) {
@@ -126,7 +122,7 @@ public class QuizIme extends InputMethodService {
 
         new Thread(() -> {
             try {
-                Tokenizer tokenizer = new Tokenizer();
+                Tokenizer tok = new Tokenizer();
 
                 JSONArray arr = new JSONArray(
                     new String(
@@ -139,33 +135,30 @@ public class QuizIme extends InputMethodService {
                     new ArrayList<>();
 
                 for (int i = 0; i < arr.length(); i++) {
-
                     JSONObject o = arr.getJSONObject(i);
 
                     String q = o.getString("q");
                     String a = o.getString("a");
-                    String text = q + " " + a;
+                    String s = q + " " + a;
 
-                    StringBuilder reading =
+                    StringBuilder r =
                         new StringBuilder();
 
                     for (
                         com.atilika.kuromoji.ipadic.Token t :
-                        tokenizer.tokenize(text)
+                        tok.tokenize(s)
                     ) {
-                        String r = t.getReading();
+                        String y = t.getReading();
 
-                        reading.append(
-                            r == null || r.equals("*")
-                            ? t.getSurface() : r
+                        r.append(
+                            y == null || y.equals("*")
+                            ? t.getSurface() : y
                         );
                     }
 
                     list.add(new Entry(
-                        q,
-                        a,
-                        norm(text),
-                        norm(reading.toString())
+                        q, a, norm(s),
+                        norm(r.toString())
                     ));
                 }
 
@@ -179,6 +172,7 @@ public class QuizIme extends InputMethodService {
             } catch (Exception e) {
                 handler.post(() -> {
                     loading = false;
+
                     if (!destroyed && status != null)
                         status.setText("データ読込失敗");
                 });
@@ -191,7 +185,7 @@ public class QuizIme extends InputMethodService {
             new GradientDrawable();
 
         d.setColor(color);
-        d.setCornerRadius(dp(4));
+        d.setCornerRadius(dp(7));
 
         return d;
     }
@@ -202,7 +196,7 @@ public class QuizIme extends InputMethodService {
         TextView t = new TextView(this);
 
         t.setText(label);
-        t.setTextColor(WHITE);
+        t.setTextColor(INK);
         t.setTextSize(size);
         t.setGravity(Gravity.CENTER);
         t.setIncludeFontPadding(false);
@@ -217,45 +211,92 @@ public class QuizIme extends InputMethodService {
         root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(BG);
+        root.setPadding(dp(2), 0, dp(2), dp(2));
 
-        root.setPadding(
-            dp(2), dp(2), dp(2), dp(2)
+        boolean landscape =
+            getResources().getConfiguration()
+            .orientation ==
+            Configuration.ORIENTATION_LANDSCAPE;
+
+        int screenHeight;
+
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            WindowManager wm =
+                (WindowManager)getSystemService(
+                    WINDOW_SERVICE
+                );
+
+            screenHeight = wm.getMaximumWindowMetrics()
+                .getBounds().height();
+
+        } else {
+            android.util.DisplayMetrics dm =
+                new android.util.DisplayMetrics();
+
+            WindowManager wm =
+                (WindowManager)getSystemService(
+                    WINDOW_SERVICE
+                );
+
+            wm.getDefaultDisplay().getRealMetrics(dm);
+            screenHeight = dm.heightPixels;
+        }
+
+        int totalHeight = Math.round(
+            screenHeight * (landscape ? 0.48f : 0.36f)
+        );
+
+        int keyboardHeight = Math.round(
+            totalHeight * 0.73f
+        );
+
+        int upperHeight =
+            totalHeight - keyboardHeight - dp(2);
+
+        int searchHeight = Math.round(
+            upperHeight * 0.36f
+        );
+
+        int statusHeight = dp(12);
+
+        int resultHeight = Math.max(
+            dp(24),
+            upperHeight - searchHeight - statusHeight
         );
 
         LinearLayout top =
             new LinearLayout(this);
 
-        search = tile(
-            "問題を検索", 0xff39393f, 17
-        );
+        search = tile("問題を検索", KEY, 16);
 
         search.setGravity(
-            Gravity.CENTER_VERTICAL | Gravity.LEFT
+            Gravity.LEFT | Gravity.CENTER_VERTICAL
         );
 
-        search.setPadding(dp(10), 0, dp(5), 0);
+        search.setPadding(dp(8), 0, dp(5), 0);
         search.setSingleLine(true);
 
         top.addView(
             search,
             new LinearLayout.LayoutParams(
-                0, dp(32), 1
+                0, searchHeight, 1
             )
         );
 
         TextView clear =
             tile("×", FUNC, 22);
 
-        LinearLayout.LayoutParams clearParams =
+        LinearLayout.LayoutParams cp =
             new LinearLayout.LayoutParams(
-                dp(42), dp(32)
+                dp(40), searchHeight
             );
 
-        clearParams.leftMargin = dp(2);
-        top.addView(clear, clearParams);
+        cp.leftMargin = dp(2);
+        top.addView(clear, cp);
 
         clear.setOnClickListener(v -> {
             query = "";
+            cursor = 0;
             refreshNow();
         });
 
@@ -266,7 +307,7 @@ public class QuizIme extends InputMethodService {
         root.addView(
             status,
             new LinearLayout.LayoutParams(
-                -1, dp(15)
+                -1, statusHeight
             )
         );
 
@@ -277,11 +318,12 @@ public class QuizIme extends InputMethodService {
         );
 
         resultList.setDividerHeight(dp(2));
-        resultList.setCacheColorHint(Color.TRANSPARENT);
-        resultList.setBackgroundColor(BG);
+
         resultList.setOverScrollMode(
             View.OVER_SCROLL_NEVER
         );
+
+        resultList.setCacheColorHint(0);
 
         adapter = new ResultAdapter();
         resultList.setAdapter(adapter);
@@ -293,14 +335,6 @@ public class QuizIme extends InputMethodService {
             }
         );
 
-        boolean landscape =
-            getResources().getConfiguration()
-            .orientation ==
-            Configuration.ORIENTATION_LANDSCAPE;
-
-        int resultHeight =
-            landscape ? dp(54) : dp(100);
-
         root.addView(
             resultList,
             new LinearLayout.LayoutParams(
@@ -311,7 +345,12 @@ public class QuizIme extends InputMethodService {
         keys = new LinearLayout(this);
         keys.setOrientation(LinearLayout.VERTICAL);
 
-        root.addView(keys);
+        root.addView(
+            keys,
+            new LinearLayout.LayoutParams(
+                -1, keyboardHeight
+            )
+        );
 
         drawKeys();
         load();
@@ -328,58 +367,55 @@ public class QuizIme extends InputMethodService {
         }
 
         @Override
-        public Object getItem(int position) {
-            return matches.get(position);
+        public Object getItem(int p) {
+            return matches.get(p);
         }
 
         @Override
-        public long getItemId(int position) {
-            return position;
+        public long getItemId(int p) {
+            return p;
         }
 
         @Override
         public View getView(
-            int position,
-            View convertView,
-            android.view.ViewGroup parent
+            int p, View old, ViewGroup parent
         ) {
             LinearLayout row;
 
-            if (convertView == null) {
+            if (old == null) {
 
                 row = new LinearLayout(QuizIme.this);
+
                 row.setOrientation(
                     LinearLayout.VERTICAL
                 );
 
                 row.setPadding(
-                    dp(8), dp(4), dp(8), dp(4)
+                    dp(8), dp(3), dp(8), dp(3)
                 );
 
-                row.setBackground(
-                    bg(0xff36363d)
-                );
+                row.setBackground(bg(KEY));
 
-                TextView question =
+                TextView q =
                     new TextView(QuizIme.this);
 
-                question.setTextColor(0xffc9c9d0);
-                question.setTextSize(11);
+                q.setTextSize(11);
+                q.setTextColor(INK);
 
-                TextView answer =
+                TextView a =
                     new TextView(QuizIme.this);
 
-                answer.setTextColor(0xffe6d5fa);
-                answer.setTextSize(17);
+                a.setTextSize(17);
+                a.setTextColor(0xff704d91);
 
-                row.addView(question);
-                row.addView(answer);
+                row.addView(q);
+                row.addView(a);
 
             } else {
-                row = (LinearLayout) convertView;
+                row = (LinearLayout)old;
             }
 
-            Entry e = matches.get(position);
+            Entry e = matches.get(p);
 
             ((TextView)row.getChildAt(0))
                 .setText(e.q);
@@ -391,13 +427,51 @@ public class QuizIme extends InputMethodService {
         }
     }
 
-    private void updateSearch() {
+    private void showQuery() {
         if (search == null) return;
 
-        search.setText(
-            query.isEmpty()
-            ? "問題を検索" : query
+        cursor = Math.max(
+            0, Math.min(cursor, query.length())
         );
+
+        if (query.isEmpty()) {
+            search.setText("問題を検索");
+            return;
+        }
+
+        String text =
+            query.substring(0, cursor)
+            + "│"
+            + query.substring(cursor);
+
+        SpannableString sp =
+            new SpannableString(text);
+
+        sp.setSpan(
+            new ForegroundColorSpan(0xffaa78c8),
+            cursor,
+            cursor + 1,
+            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+        );
+
+        search.setText(sp);
+    }
+
+    private void insert(String s) {
+
+        query =
+            query.substring(0, cursor)
+            + s
+            + query.substring(cursor);
+
+        cursor += s.length();
+
+        updateSearch();
+    }
+
+    private void updateSearch() {
+
+        showQuery();
 
         matches.clear();
 
@@ -405,7 +479,7 @@ public class QuizIme extends InputMethodService {
             adapter.notifyDataSetChanged();
 
         handler.removeCallbacks(searchTask);
-        handler.postDelayed(searchTask, 35);
+        handler.postDelayed(searchTask, 25);
     }
 
     private void refreshNow() {
@@ -414,17 +488,15 @@ public class QuizIme extends InputMethodService {
     }
 
     private void render() {
+
         if (search == null || adapter == null)
             return;
 
-        search.setText(
-            query.isEmpty()
-            ? "問題を検索" : query
-        );
-
+        showQuery();
         matches.clear();
 
         if (data == null) {
+
             status.setText(
                 loading
                 ? "読み込み中"
@@ -458,21 +530,18 @@ public class QuizIme extends InputMethodService {
             for (String term : terms) {
 
                 if (
-                    !e.normal.contains(term) &&
-                    !e.reading.contains(term)
+                    !e.normal.contains(term)
+                    && !e.reading.contains(term)
                 ) {
                     ok = false;
                     break;
                 }
             }
 
-            if (ok)
-                matches.add(e);
+            if (ok) matches.add(e);
         }
 
-        status.setText(
-            matches.size() + "件"
-        );
+        status.setText(matches.size() + "件");
 
         adapter.notifyDataSetChanged();
         resultList.setSelection(0);
@@ -491,6 +560,7 @@ public class QuizIme extends InputMethodService {
         }
 
         query = "";
+        cursor = 0;
         refreshNow();
 
         EditorInfo info =
@@ -520,29 +590,42 @@ public class QuizIme extends InputMethodService {
 
         if (c == null) return;
 
-        boolean sent =
-            c.performEditorAction(
-                EditorInfo.IME_ACTION_SEND
-            );
+        EditorInfo info =
+            getCurrentInputEditorInfo();
 
-        if (!sent)
-            status.setText(
-                "ゲーム側の送信ボタンを押してください"
-            );
+        if (
+            info != null &&
+            (info.imeOptions &
+                EditorInfo.IME_MASK_ACTION)
+                == EditorInfo.IME_ACTION_SEND
+        ) {
+            if (c.performEditorAction(
+                EditorInfo.IME_ACTION_SEND
+            )) return;
+        }
+
+        status.setText("ゲーム側の送信ボタンを押してください");
     }
 
     private void deleteOne() {
 
         if (!query.isEmpty()) {
 
-            query = query.substring(
-                0,
-                query.offsetByCodePoints(
-                    query.length(), -1
-                )
-            );
+            if (cursor > 0) {
 
-            updateSearch();
+                int previous =
+                    query.offsetByCodePoints(
+                        cursor, -1
+                    );
+
+                query =
+                    query.substring(0, previous)
+                    + query.substring(cursor);
+
+                cursor = previous;
+                updateSearch();
+            }
+
             return;
         }
 
@@ -592,6 +675,7 @@ public class QuizIme extends InputMethodService {
     private void clearAll() {
 
         query = "";
+        cursor = 0;
 
         InputConnection c =
             getCurrentInputConnection();
@@ -611,23 +695,17 @@ public class QuizIme extends InputMethodService {
                 text.startOffset == 0 &&
                 text.partialStartOffset < 0
             ) {
-
-                if (
-                    c.setSelection(
-                        0, text.text.length()
-                    )
-                ) {
+                if (c.setSelection(
+                    0, text.text.length()
+                )) {
                     cleared = c.commitText("", 1);
                 }
             }
 
             if (!cleared) {
-
-                if (
-                    c.performContextMenuAction(
-                        android.R.id.selectAll
-                    )
-                ) {
+                if (c.performContextMenuAction(
+                    android.R.id.selectAll
+                )) {
                     cleared = c.commitText("", 1);
                 }
             }
@@ -640,14 +718,9 @@ public class QuizIme extends InputMethodService {
                 CharSequence after =
                     c.getTextAfterCursor(4096, 0);
 
-                int left =
-                    before == null ? 0 : before.length();
-
-                int right =
-                    after == null ? 0 : after.length();
-
                 c.deleteSurroundingText(
-                    left, right
+                    before == null ? 0 : before.length(),
+                    after == null ? 0 : after.length()
                 );
             }
         }
@@ -666,30 +739,12 @@ public class QuizIme extends InputMethodService {
 
         String[][] layout = {
             {"全消去","あいうえお","かきくけこ","さしすせそ","⌫"},
-            {"検索","たちつてと","なにぬねの","はひふへほ","空白"},
-            {"ー","まみむめも","や ゆ よ","らりるれろ","回答"},
+            {"←","たちつてと","なにぬねの","はひふへほ","→"},
+            {"ー","まみむめも","や ゆ よ","らりるれろ","空白"},
             {"切替","゛゜小","わをんー ","、。？！…","送信"}
         };
 
-        boolean landscape =
-            getResources().getConfiguration()
-            .orientation ==
-            Configuration.ORIENTATION_LANDSCAPE;
-
-        int screenHeight =
-            getResources().getDisplayMetrics()
-            .heightPixels;
-
-        int keyHeight = Math.max(
-            dp(26),
-            Math.min(
-                dp(landscape ? 38 : 78),
-                Math.round(screenHeight * 0.36f / 4)
-                    - dp(2)
-            )
-        );
-
-        for (String[] row : layout) {
+        for (int row = 0; row < 4; row++) {
 
             LinearLayout line =
                 new LinearLayout(this);
@@ -698,54 +753,73 @@ public class QuizIme extends InputMethodService {
                 LinearLayout.HORIZONTAL
             );
 
-            for (String s : row) {
+            keys.addView(
+                line,
+                new LinearLayout.LayoutParams(
+                    -1, 0, 1
+                )
+            );
+
+            for (int col = 0; col < 5; col++) {
+
+                String s = layout[row][col];
 
                 boolean flick = s.length() == 5;
+
+                boolean middle =
+                    col >= 1 && col <= 3;
+
+                int color = middle ? KEY : FUNC;
 
                 String label = flick
                     ? s.substring(0, 1) : s;
 
-                if (s.equals("切替"))
-                    label = "切替";
+                if (s.equals("、。？！…"))
+                    label = "？\n、。！";
 
-                int color = flick ? KEY : FUNC;
+                if (s.equals("゛゜小"))
+                    label = "゛゜\n小";
+
+                float size = flick ? 23 : 14;
+
+                if (
+                    s.equals("←") ||
+                    s.equals("→") ||
+                    s.equals("⌫")
+                ) size = 23;
+
+                if (s.equals("゛゜小") ||
+                    s.equals("、。？！…"))
+                    size = 16;
 
                 TextView t = tile(
-                    label,
-                    color,
-                    flick ? 22 :
-                    s.equals("⌫") ? 22 : 13
+                    label, color, size
                 );
 
                 LinearLayout.LayoutParams p =
                     new LinearLayout.LayoutParams(
-                        0, keyHeight, 1
+                        0, -1, 1
                     );
 
                 p.setMargins(
-                    dp(1), dp(1),
-                    dp(1), dp(1)
+                    dp(2), dp(2),
+                    dp(2), dp(2)
                 );
 
                 line.addView(t, p);
 
                 if (s.equals("⌫")) {
 
-                    t.setOnTouchListener((v, event) -> {
+                    t.setOnTouchListener((v, e) -> {
 
-                        switch (
-                            event.getActionMasked()
-                        ) {
+                        switch (e.getActionMasked()) {
 
                             case MotionEvent.ACTION_DOWN:
 
                                 stopDelete();
                                 deleting = true;
 
-                                t.setBackground(
-                                    bg(PRESS)
-                                );
-
+                                t.setBackground(bg(PRESS));
                                 deleteOne();
 
                                 handler.postDelayed(
@@ -758,10 +832,7 @@ public class QuizIme extends InputMethodService {
                             case MotionEvent.ACTION_CANCEL:
 
                                 stopDelete();
-
-                                t.setBackground(
-                                    bg(FUNC)
-                                );
+                                t.setBackground(bg(color));
 
                                 return true;
                         }
@@ -771,40 +842,28 @@ public class QuizIme extends InputMethodService {
 
                 } else if (flick) {
 
-                    bindFlick(t, s);
+                    bindFlick(t, s, label, color);
 
                 } else {
 
-                    t.setOnTouchListener(
-                        (v, event) -> {
+                    t.setOnTouchListener((v, e) -> {
 
-                        switch (
-                            event.getActionMasked()
-                        ) {
+                        switch (e.getActionMasked()) {
 
                             case MotionEvent.ACTION_DOWN:
 
-                                t.setBackground(
-                                    bg(PRESS)
-                                );
-
+                                t.setBackground(bg(PRESS));
                                 return true;
 
                             case MotionEvent.ACTION_UP:
 
-                                t.setBackground(
-                                    bg(FUNC)
-                                );
-
+                                t.setBackground(bg(color));
                                 v.performClick();
                                 return true;
 
                             case MotionEvent.ACTION_CANCEL:
 
-                                t.setBackground(
-                                    bg(FUNC)
-                                );
-
+                                t.setBackground(bg(color));
                                 return true;
                         }
 
@@ -816,25 +875,26 @@ public class QuizIme extends InputMethodService {
                     );
                 }
             }
-
-            keys.addView(line);
         }
     }
 
     private void bindFlick(
-        TextView t, String chars
+        TextView t,
+        String chars,
+        String label,
+        int color
     ) {
 
         t.setOnTouchListener(
             new View.OnTouchListener() {
 
-            float startX;
-            float startY;
+            float x, y;
+            int selected = 0;
 
-            int direction(float x, float y) {
+            int direction(float px, float py) {
 
-                float dx = x - startX;
-                float dy = y - startY;
+                float dx = px - x;
+                float dy = py - y;
 
                 if (
                     Math.max(
@@ -845,9 +905,7 @@ public class QuizIme extends InputMethodService {
 
                 if (
                     Math.abs(dx) > Math.abs(dy)
-                ) {
-                    return dx < 0 ? 1 : 3;
-                }
+                ) return dx < 0 ? 1 : 3;
 
                 return dy < 0 ? 2 : 4;
             }
@@ -861,24 +919,25 @@ public class QuizIme extends InputMethodService {
 
                     case MotionEvent.ACTION_DOWN:
 
-                        startX = e.getRawX();
-                        startY = e.getRawY();
+                        x = e.getRawX();
+                        y = e.getRawY();
+                        selected = 0;
 
-                        t.setBackground(
-                            bg(PRESS)
-                        );
-
+                        t.setBackground(bg(PRESS));
                         return true;
 
                     case MotionEvent.ACTION_MOVE:
 
-                        int i = direction(
+                        int d = direction(
                             e.getRawX(),
                             e.getRawY()
                         );
 
+                        if (d != 0)
+                            selected = d;
+
                         char preview =
-                            chars.charAt(i);
+                            chars.charAt(selected);
 
                         if (preview != ' ')
                             t.setText(
@@ -889,45 +948,36 @@ public class QuizIme extends InputMethodService {
 
                     case MotionEvent.ACTION_UP:
 
-                        int index = direction(
+                        int last = direction(
                             e.getRawX(),
                             e.getRawY()
                         );
 
+                        if (last != 0)
+                            selected = last;
+
                         char ch =
-                            chars.charAt(index);
+                            chars.charAt(selected);
 
-                        if (ch != ' ') {
-                            query += ch;
-                            updateSearch();
-                        }
+                        if (ch != ' ')
+                            insert(String.valueOf(ch));
 
-                        t.setText(
-                            chars.substring(0, 1)
-                        );
-
-                        t.setBackground(
-                            bg(KEY)
-                        );
+                        t.setText(label);
+                        t.setBackground(bg(color));
 
                         return true;
 
                     case MotionEvent.ACTION_CANCEL:
 
-                        t.setText(
-                            chars.substring(0, 1)
-                        );
-
-                        t.setBackground(
-                            bg(KEY)
-                        );
+                        t.setText(label);
+                        t.setBackground(bg(color));
 
                         return true;
                 }
 
                 return true;
             }
-        });
+        );
     }
 
     private void function(String s) {
@@ -938,25 +988,36 @@ public class QuizIme extends InputMethodService {
                 clearAll();
                 return;
 
-            case "空白":
-                query += " ";
-                break;
+            case "←":
 
-            case "ー":
-                query += "ー";
-                break;
+                if (cursor > 0) {
+                    cursor =
+                        query.offsetByCodePoints(
+                            cursor, -1
+                        );
+                }
 
-            case "検索":
-                refreshNow();
+                showQuery();
                 return;
 
-            case "回答":
+            case "→":
 
-                refreshNow();
+                if (cursor < query.length()) {
+                    cursor =
+                        query.offsetByCodePoints(
+                            cursor, 1
+                        );
+                }
 
-                if (!matches.isEmpty())
-                    sendAnswer(matches.get(0).a);
+                showQuery();
+                return;
 
+            case "空白":
+                insert(" ");
+                return;
+
+            case "ー":
+                insert("ー");
                 return;
 
             case "切替":
@@ -978,18 +1039,16 @@ public class QuizIme extends InputMethodService {
 
             case "゛゜小":
                 changeKana();
-                break;
+                return;
 
             default:
-                query += s;
+                insert(s);
         }
-
-        updateSearch();
     }
 
     private void changeKana() {
 
-        if (query.isEmpty()) return;
+        if (cursor == 0) return;
 
         String[] groups = {
             "かが","きぎ","くぐ","けげ","こご",
@@ -1000,8 +1059,7 @@ public class QuizIme extends InputMethodService {
             "やゃ","ゆゅ","よょ","わゎ"
         };
 
-        char last =
-            query.charAt(query.length() - 1);
+        char last = query.charAt(cursor - 1);
 
         for (String g : groups) {
 
@@ -1009,15 +1067,29 @@ public class QuizIme extends InputMethodService {
 
             if (i >= 0) {
 
-                query = query.substring(
-                    0, query.length() - 1
-                ) + g.charAt(
-                    (i + 1) % g.length()
-                );
+                query =
+                    query.substring(0, cursor - 1)
+                    + g.charAt((i + 1) % g.length())
+                    + query.substring(cursor);
 
+                updateSearch();
                 return;
             }
         }
+    }
+
+    @Override
+    public void onStartInputView(
+        EditorInfo info, boolean restarting
+    ) {
+        super.onStartInputView(info, restarting);
+
+        if (!restarting) {
+            query = "";
+            cursor = 0;
+        }
+
+        refreshNow();
     }
 
     @Override
