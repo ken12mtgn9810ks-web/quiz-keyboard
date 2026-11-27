@@ -1,0 +1,20 @@
+plugins {
+    id 'com.android.application' version '8.7.3'
+}
+
+android {
+    namespace 'jp.quiz.keyboard'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'jp.quiz.keyboard'
+        minSdk 24
+        targetSdk 35
+        versionCode 1
+        versionName '1.0'
+    }
+}
+
+dependencies {
+    implementation 'com.atilika.kuromoji:kuromoji-ipadic:0.9.0'
+}
