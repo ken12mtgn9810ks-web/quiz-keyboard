@@ -977,7 +977,7 @@ public class QuizIme extends InputMethodService {
 
                 return true;
             }
-        );
+        }); 
     }
 
     private void function(String s) {
